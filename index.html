@@ -1,0 +1,559 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบโทรมาตร ลุ่มน้ำนครศรีธรรมราช</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap');
+        
+        * { font-family: 'Prompt', system-ui, sans-serif; }
+        
+        body {
+            background: linear-gradient(180deg, #0f172a 0%, #1e2937 100%);
+            color: #f1f5f9;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .glass { background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.2); }
+
+        .map-container { border-radius: 24px; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.6); }
+
+        .leaflet-popup-content-wrapper {
+            background: rgba(15, 23, 42, 0.98) !important;
+            backdrop-filter: blur(20px) !important;
+            border: 1px solid rgba(148, 163, 184, 0.3) !important;
+            border-radius: 20px !important;
+            box-shadow: 0 25px 70px -15px rgba(0, 0, 0, 0.75) !important;
+        }
+
+        .leaflet-popup-tip {
+            background: rgba(15, 23, 42, 0.98) !important;
+        }
+
+        .multiview-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 10px;
+            padding: 12px;
+            height: calc(100vh - 140px);
+            overflow: hidden;
+        }
+
+        .camera-frame {
+            border-radius: 10px;
+            overflow: hidden;
+            background: #0f172a;
+            border: 1px solid #334155;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            aspect-ratio: 16 / 9;
+            min-height: 0;
+        }
+        .camera-frame:hover {
+            border-color: #22d3ee;
+            box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.2);
+            transform: scale(1.01);
+        }
+
+        .active-layer { background: #0ea5e9; color: white; }
+
+        .fullscreen-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.97);
+            z-index: 14000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px;
+            overflow: hidden;
+        }
+        
+        .fullscreen-overlay img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            border-radius: 12px;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.9);
+        }
+        
+        .fullscreen-close {
+            position: absolute;
+            top: 35px;
+            right: 45px;
+            font-size: 55px;
+            color: #fff;
+            cursor: pointer;
+            background: rgba(0,0,0,0.65);
+            width: 75px;
+            height: 75px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            z-index: 14001;
+            border: 3px solid rgba(255,255,255,0.4);
+        }
+        .fullscreen-close:hover {
+            background: #ef4444;
+            transform: scale(1.15);
+            border-color: white;
+        }
+
+        /* Custom range slider styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 3px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #22d3ee;
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -5px;
+            box-shadow: 0 0 10px rgba(34, 211, 238, 0.5);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <header class="glass border-b border-slate-700 px-6 py-3 flex items-center justify-between z-50">
+        <div class="flex items-center gap-4">
+            <div class="w-11 h-11 bg-gradient-to-br from-cyan-400 to-sky-600 rounded-2xl flex items-center justify-center">
+                <img src="https://i.ibb.co/4nSt8YfF/security-camera-64.png" class="w-7 h-7">
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold">ระบบโทรมาตร DWR+RID</h1>
+                <p class="text-sky-400 text-sm">ลุ่มน้ำนครศรีธรรมราช</p>
+            </div>
+        </div>
+
+        <!-- แถวกลาง: เวลา และ ตัวปรับเรดาร์ -->
+        <div class="flex items-center gap-6">
+            <div id="thai-time" class="glass px-8 py-2 rounded-3xl text-center min-w-[300px]"></div>
+            
+            <!-- Radar Control Panel -->
+            <div class="glass px-6 py-2 rounded-3xl flex items-center gap-4 border border-sky-500/30">
+                <div class="flex items-center gap-2">
+                    <span class="text-xl">📡</span>
+                    <span class="font-semibold text-sky-300 whitespace-nowrap">เรดาร์เมืองคอน</span>
+                </div>
+                <div class="flex items-center gap-3 bg-slate-800/50 px-4 py-1.5 rounded-2xl border border-slate-700">
+                    <span class="text-xs text-slate-400">ความโปร่งใส</span>
+                    <input type="range" id="radar-opacity" min="0" max="1" step="0.1" value="0.7" 
+                           oninput="updateRadarOpacity(this.value)" class="w-24">
+                    <span id="opacity-value" class="text-xs font-mono text-cyan-400 w-8 text-right">70%</span>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="radar-toggle" checked onchange="toggleRadar(this.checked)" class="sr-only peer">
+                    <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500"></div>
+                </label>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+            <div class="flex bg-slate-800 rounded-3xl p-1 text-sm font-medium">
+                <button id="btn-osm" onclick="switchLayer(0)" class="px-5 py-2 rounded-3xl">🗺️ OpenTopoMap</button>
+                <button id="btn-hybrid" onclick="switchLayer(1)" class="active-layer px-5 py-2 rounded-3xl">🛰️ Google Hybrid</button>
+            </div>
+
+            <button onclick="toggleMultiview()" 
+                    class="flex items-center gap-3 bg-gradient-to-r from-sky-500 to-blue-600 px-7 py-3 rounded-3xl font-semibold shadow-lg">
+                📺 Multiview
+            </button>
+
+            <button onclick="toggleSidebar()" class="w-10 h-10 bg-slate-800 hover:bg-slate-700 rounded-2xl flex items-center justify-center text-xl">☰</button>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden">
+        <div id="sidebar" class="w-72 glass border-r border-slate-700 flex flex-col transition-all duration-300 flex-shrink-0">
+            <div class="p-5 border-b border-slate-600">
+                <h2 class="font-semibold text-lg">📍 รายชื่อสถานี</h2>
+            </div>
+            <div id="station-list" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+        </div>
+
+        <div class="flex-1 p-6 relative">
+            <div id="map" class="map-container w-full h-full"></div>
+        </div>
+    </div>
+
+    <div id="multiview-modal" class="hidden fixed inset-0 bg-black/95 z-[12000] flex items-center justify-center p-6">
+        <div class="glass w-full h-full max-w-[98%] max-h-[95vh] rounded-3xl overflow-hidden border border-slate-600 flex flex-col">
+            <div class="px-8 py-4 border-b border-slate-600 flex items-center justify-between bg-slate-950/70">
+                <div class="flex items-center gap-4">
+                    <span class="text-4xl">📺</span>
+                    <div class="flex items-center gap-4">
+    <h2 class="text-2xl font-bold">multiview</h2>
+    <p class="text-red-500 text-lg" style="font-size: 24px;"> ภาพกล้องสดทั้ง 16 สถานี </p>
+</div>
+                </div>
+                <div class="flex items-center gap-6">
+                    <div id="multi-time" class="font-mono text-emerald-400"></div>
+                    <button onclick="refreshMultiview()" class="bg-emerald-600 hover:bg-emerald-500 px-6 py-2.5 rounded-3xl text-sm font-medium">รีเฟรชภาพ</button>
+                    <button onclick="toggleMultiview()" class="text-4xl leading-none text-slate-400 hover:text-white px-3">×</button>
+                </div>
+            </div>
+            <div id="multiview-grid" class="multiview-grid flex-1 overflow-auto"></div>
+        </div>
+    </div>
+
+    <div id="image-modal" class="hidden fixed inset-0 bg-black/95 z-[13000] flex items-center justify-center p-6">
+        <div class="modal glass max-w-5xl w-full rounded-3xl overflow-hidden">
+            <div class="px-8 py-5 border-b border-slate-600 flex justify-between">
+                <div class="flex items-center gap-4">
+                    <img src="https://i.ibb.co/4nSt8YfF/security-camera-64.png" class="w-9 h-9">
+                    <div>
+                        <span id="modal-code" class="font-mono text-2xl text-sky-400"></span>
+                        <span id="modal-name" class="ml-4 text-2xl font-semibold"></span>
+                    </div>
+                </div>
+                <button onclick="closeModal()" class="text-4xl text-slate-400 hover:text-white">×</button>
+            </div>
+            <div class="p-8 bg-black flex justify-center relative">
+                <img id="modal-image" class="max-h-[75vh] rounded-2xl border border-slate-700 shadow-2xl cursor-pointer" 
+                     onclick="toggleFullscreenImage()" title="คลิกเพื่อดูเต็มจอ">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const stations = [
+            { code: "TNA01", name: "ฝายบ้านตาล", lat: 8.430936, lng: 99.879033, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNA01/image.jpg" },
+            { code: "TNA02", name: "คลองวัดหญ้า", lat: 8.476894, lng: 99.924250, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNA02/image.jpg" },
+            { code: "TNB03", name: "ฝายท่าดี", lat: 8.391047, lng: 99.864547, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNB07/image.jpg" },
+            { code: "TNB12", name: "บ้านปากพญา", lat: 8.483189, lng: 100.015408, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNB12/image.jpg" },
+            { code: "TNB13", name: "บ้านหนองลุง", lat: 8.376106, lng: 99.878564, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNB13/image.jpg" },
+            { code: "TNB15", name: "คลองท่าเรือ", lat: 8.357911, lng: 99.980492, img: "http://119.110.213.190/PPPCCTV/NAKORN/TNB15/image.jpg" },
+            { code: "STN1", name: "ปตร.แพรกเมือง ", lat: 8.017673, lng: 100.300883, img: "http://119.110.213.190/PPPCCTV/PAKPHANANG/ST16/image.jpg" },
+            { code: "TTP01", name: "บ้านต้นโพธิ์ ", lat: 8.50845, lng: 99.5108, img: "http://119.110.213.190/PPPCCTV/TAPI/TTP01/image.jpg" },
+            { code: "TTP03", name: "บ้านวังตลับ", lat: 8.39809, lng: 99.3452, img: "http://119.110.213.190/PPPCCTV/TAPI/TTP03/image.jpg" },
+            { code: "TC191705", name: "สะพานปากน้ำสิชล", lat: 9.00878, lng: 99.89003, img: "https://tele-nakhonsri.dwr.go.th/image/TC191705/CCTV_image/Staff_1.jpg" },
+            { code: "TC191802", name: "สะพานบ้านโรงเหล็ก", lat: 8.73099, lng: 99.74612, img: "https://tele-nakhonsri.dwr.go.th/image/TC191802/CCTV_image/Staff_1.jpg" },
+            { code: "TC191001", name: "แม่น้ำตาปี ตลาดฉวาง", lat: 8.42911, lng: 99.50842, img: "https://tele-nakhonsri.dwr.go.th/image/TC191001/CCTV_image/Staff_1.jpg" },
+            { code: "TC191913", name: "สะพานคีรีวง", lat: 8.43248, lng: 99.78259, img: "https://tele-nakhonsri.dwr.go.th/image/TC191913/CCTV_image/Staff_1.jpg" },
+            { code: "TC191911", name: "สะพานวัดท่าแพ", lat: 8.51459, lng: 99.95274, img: "https://tele-nakhonsri.dwr.go.th/image/TC191911/CCTV_image/Staff_1.jpg" },
+            { code: "TC191912", name: "สะพานคลองท่าวัง", lat: 8.44410, lng: 99.95959, img: "https://tele-nakhonsri.dwr.go.th/image/TC191912/CCTV_image/Staff_1.jpg" },
+            { code: "TC191918", name: "สะพานตลาดเชียรใหญ่", lat: 8.17389, lng: 100.14914, img: "https://tele-nakhonsri.dwr.go.th/image/TC191918/CCTV_image/Staff_1.jpg" }
+        ];
+
+        let map, weatherCache = {}, currentPopup = null;
+        let radarLayer;
+
+        // ฟังก์ชันช่วยในการเรียกภาพผ่าน Proxy เพื่อเลี่ยงปัญหา CORS และการบล็อกภาพ
+        function getProxiedUrl(originalUrl, isGif = false) {
+            if (!originalUrl) return '';
+            const timestamp = Date.now();
+            const connector = originalUrl.includes('?') ? '&' : '?';
+            const urlWithTime = `${originalUrl}${connector}t=${timestamp}`;
+            
+            // สำหรับ GIF (เรดาร์) ต้องเพิ่มพารามิเตอร์ n=-1 เพื่อรักษา Animation
+            const gifParams = isGif ? '&n=-1' : '';
+            return `https://wsrv.nl/?url=${encodeURIComponent(urlWithTime)}${gifParams}`;
+        }
+
+        function createStationList() {
+            const container = document.getElementById('station-list');
+            container.innerHTML = '';
+            stations.forEach(station => {
+                const div = document.createElement('div');
+                div.className = `glass border border-slate-600 rounded-3xl p-5 cursor-pointer hover:border-sky-400 transition-all`;
+                div.innerHTML = `
+                    <div class="flex gap-4">
+                        <img src="https://i.ibb.co/4nSt8YfF/security-camera-64.png" class="w-10 h-10">
+                        <div class="flex-1">
+                            <span class="font-mono text-lg text-sky-400">${station.code}</span>
+                            <div class="font-medium mt-2 text-sm">${station.name}</div>
+                        </div>
+                    </div>
+                `;
+                div.onclick = () => map.flyTo([station.lat, station.lng], 16.5);
+                container.appendChild(div);
+            });
+        }
+
+        function updateThaiTime() {
+            const now = new Date();
+            const thaiYear = now.getFullYear() + 543;
+            const days = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+            const months = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+
+            document.getElementById('thai-time').innerHTML = `
+                <div class="text-lg">วัน${days[now.getDay()]} ${now.getDate()} ${months[now.getMonth()]} ${thaiYear}</div>
+                <div class="text-5xl font-mono font-bold text-sky-300">${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}</div>
+            `;
+        }
+
+        async function getWeatherData(lat, lng) {
+            const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+            if (weatherCache[key]) return weatherCache[key];
+            try {
+                const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,precipitation&timezone=auto`);
+                const data = await res.json();
+                weatherCache[key] = data.current;
+                return data.current;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function getWeatherHTML(weather) {
+            if (!weather) return `<div class="text-slate-400 text-center py-8">⚠️ ไม่สามารถโหลดสภาพอากาศได้</div>`;
+
+            const temp = weather.temperature_2m.toFixed(1);
+            const tempColor = temp > 32 ? '#f87171' : temp > 28 ? '#fb923c' : temp > 22 ? '#fcd34d' : '#67e8f9';
+
+            return `
+                <div class="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-5 border border-slate-700">
+                    <div class="flex items-center gap-3 mb-5">
+                        <div class="text-4xl">🌡️</div>
+                        <div>
+                            <div class="text-xs text-slate-400 uppercase tracking-wider mb-0.5">อุณหภูมิปัจจุบัน</div>
+                            <div class="text-3xl font-bold" style="color:${tempColor}">${temp}°C</div>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="bg-slate-950/40 rounded-xl p-2 border border-slate-700/50">
+                            <div class="text-emerald-400 text-lg mb-1">💨</div>
+                            <div class="text-[10px] text-slate-400 mb-1">ลม (km/h)</div>
+                            <div class="text-lg font-bold text-white">${weather.wind_speed_10m.toFixed(1)}</div>
+                        </div>
+                        <div class="bg-slate-950/40 rounded-xl p-2 border border-slate-700/50">
+                            <div class="text-sky-400 text-lg mb-1">💧</div>
+                            <div class="text-[10px] text-slate-400 mb-1">ชื้น (%)</div>
+                            <div class="text-lg font-bold text-white">${weather.relative_humidity_2m}</div>
+                        </div>
+                        <div class="bg-slate-950/40 rounded-xl p-2 border border-slate-700/50">
+                            <div class="text-blue-400 text-lg mb-1">🌧️</div>
+                            <div class="text-[10px] text-slate-400 mb-1">ฝน (mm)</div>
+                            <div class="text-lg font-bold text-white">${(weather.precipitation || 0).toFixed(1)}</div>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function showStationPopup(station, latlng) {
+            if (currentPopup) map.closePopup(currentPopup);
+
+            const popupContent = `
+                <div class="p-6 max-w-[340px]">
+                    <div class="flex items-center gap-4 mb-6">
+                        <div class="w-14 h-14 bg-gradient-to-br from-sky-400 to-blue-600 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-inner">
+                            <img src="https://i.ibb.co/4nSt8YfF/security-camera-64.png" class="w-8 h-8">
+                        </div>
+                        <div class="flex-1">
+                            <div class="font-mono text-xl font-bold text-sky-300">${station.code}</div>
+                            <div class="text-lg font-semibold text-white leading-tight">${station.name}</div>
+                            <div class="text-xs text-slate-400 mt-1">${station.lat.toFixed(4)}, ${station.lng.toFixed(4)}</div>
+                        </div>
+                    </div>
+
+                    <div id="weather-container" class="mb-6">
+                        <div class="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-5 border border-slate-700 text-center">
+                            <div class="flex justify-center mb-3">
+                                <div class="w-6 h-6 border-4 border-sky-400 border-t-transparent rounded-full animate-spin"></div>
+                            </div>
+                            <div class="text-slate-400 text-sm">กำลังโหลดสภาพอากาศ...</div>
+                        </div>
+                    </div>
+
+                    <button onclick="openImageModal({code: '${station.code}', name: '${station.name}', lat: ${station.lat}, lng: ${station.lng}, img: '${station.img}'})" 
+                            class="w-full py-4 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-semibold rounded-2xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-2">
+                        📺 ดูภาพสดจากสถานี
+                    </button>
+                </div>
+            `;
+
+            currentPopup = L.popup({
+                maxWidth: 380,
+                className: 'custom-popup',
+                closeButton: true
+            })
+            .setLatLng(latlng)
+            .setContent(popupContent)
+            .openOn(map);
+
+            getWeatherData(station.lat, station.lng).then(weather => {
+                const container = document.getElementById('weather-container');
+                if (container) container.outerHTML = getWeatherHTML(weather);
+            });
+        }
+
+        function initMap() {
+            map = L.map('map', { 
+                zoomControl: true, 
+                attributionControl: false,
+                closePopupOnClick: true 
+            }).setView([8.5, 99.9], 10);
+
+            L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                subdomains: ['mt0','mt1','mt2','mt3'],
+                maxZoom: 19
+            }).addTo(map);
+
+            // Init Radar Layer ด้วยการผ่าน Proxy (isGif = true)
+            var radarBounds = [[7.595929609239565, 98.66181095811945], [9.697971242406755, 100.6377990348955]];
+            var radarUrl = getProxiedUrl('https://semet.uk/loop/NSTLoop.gif', true);
+            radarLayer = L.imageOverlay(radarUrl, radarBounds, { opacity: 0.7, interactive: false }).addTo(map);
+
+            const icon = L.icon({ 
+                iconUrl: 'https://i.ibb.co/4nSt8YfF/security-camera-64.png', 
+                iconSize: [48, 48], 
+                iconAnchor: [24, 45] 
+            });
+
+            stations.forEach(station => {
+                const marker = L.marker([station.lat, station.lng], { icon }).addTo(map);
+                marker.on('click', (e) => {
+                    showStationPopup(station, e.latlng);
+                });
+            });
+        }
+
+        // Radar Controls
+        function toggleRadar(visible) {
+            if (visible) {
+                radarLayer.addTo(map);
+            } else {
+                map.removeLayer(radarLayer);
+            }
+        }
+
+        function updateRadarOpacity(val) {
+            radarLayer.setOpacity(val);
+            document.getElementById('opacity-value').textContent = Math.round(val * 100) + '%';
+        }
+
+        function switchLayer(n) {
+            map.eachLayer(l => { if (l instanceof L.TileLayer) map.removeLayer(l); });
+            if (n === 0) {
+                L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 }).addTo(map);
+                document.getElementById('btn-osm').classList.add('active-layer');
+                document.getElementById('btn-hybrid').classList.remove('active-layer');
+            } else {
+                L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                    subdomains: ['mt0','mt1','mt2','mt3'], maxZoom: 19
+                }).addTo(map);
+                document.getElementById('btn-hybrid').classList.add('active-layer');
+                document.getElementById('btn-osm').classList.remove('active-layer');
+            }
+        }
+
+        function openImageModal(station) {
+            document.getElementById('modal-code').textContent = station.code;
+            document.getElementById('modal-name').textContent = station.name;
+            const modal = document.getElementById('image-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('modal-image').src = getProxiedUrl(station.img);
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('image-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function toggleFullscreenImage() {
+            const src = document.getElementById('modal-image').src;
+            const overlay = document.createElement('div');
+            overlay.className = 'fullscreen-overlay';
+            overlay.id = 'fullscreen-overlay';
+            overlay.innerHTML = `<img src="${src}" alt="Fullscreen"><button class="fullscreen-close" onclick="exitFullscreenImage()">×</button>`;
+            document.body.appendChild(overlay);
+            overlay.onclick = (e) => { if (e.target === overlay) exitFullscreenImage(); };
+        }
+
+        function exitFullscreenImage() {
+            const overlay = document.getElementById('fullscreen-overlay');
+            if (overlay) overlay.remove();
+        }
+
+        function toggleMultiview() {
+            const modal = document.getElementById('multiview-modal');
+            modal.classList.toggle('hidden');
+            modal.classList.toggle('flex');
+            if (!modal.classList.contains('hidden')) renderMultiview();
+        }
+
+        function renderMultiview() {
+            const container = document.getElementById('multiview-grid');
+            container.innerHTML = '';
+            for (let i = 0; i < 16; i++) {
+                const station = stations[i];
+                const div = document.createElement('div');
+                div.className = 'camera-frame';
+                if (station) {
+                    div.innerHTML = `
+                        <div class="p-1.5 border-b border-slate-700 bg-slate-950">
+                            <div class="flex items-center gap-1 mb-0.5">
+                                <img src="https://i.ibb.co/4nSt8YfF/security-camera-64.png" class="w-3 h-3">
+                                <span class="font-mono text-xs text-sky-400">${station.code}</span>
+                            </div>
+                            <span class="text-xs text-slate-400 line-clamp-1">${station.name}</span>
+                        </div>
+                        <div class="relative flex-1 bg-slate-900 overflow-hidden">
+                            <img src="${getProxiedUrl(station.img)}" class="w-full h-full object-cover" onerror="this.src='https://via.placeholder.com/800x450/1f2937/64748b?text=โหลดไม่ได้'">
+                            <div class="absolute top-1 right-1 bg-red-600 text-white text-xs px-1.5 py-0.5 rounded flex items-center gap-1 shadow">
+                                <div class="w-1 h-1 bg-white rounded-full live-dot animate-pulse"></div> LIVE
+                            </div>
+                        </div>
+                    `;
+                    div.onclick = () => { toggleMultiview(); setTimeout(() => openImageModal(station), 200); };
+                }
+                container.appendChild(div);
+            }
+            document.getElementById('multi-time').textContent = new Date().toLocaleTimeString('th-TH');
+        }
+
+        function refreshMultiview() { renderMultiview(); }
+
+        let sidebarTimeout = null;
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const collapsed = sidebar.style.width === '0px' || !sidebar.style.width;
+            sidebar.style.width = collapsed ? '288px' : '0px';
+
+            if (sidebarTimeout) clearTimeout(sidebarTimeout);
+            sidebarTimeout = setTimeout(() => {
+                if (map) L.Util.requestAnimFrame(() => map.invalidateSize(true));
+            }, 280);
+        }
+
+        window.onload = () => {
+            createStationList();
+            initMap();
+            updateThaiTime();
+            setInterval(updateThaiTime, 1000);
+        };
+
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') {
+                exitFullscreenImage();
+                closeModal();
+                if (currentPopup) map.closePopup(currentPopup);
+            }
+        });
+    </script>
+</body>
+</html>
